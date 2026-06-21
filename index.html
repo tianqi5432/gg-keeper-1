@@ -169,46 +169,95 @@
     </div>
 
     <script>
+        // 安全读取 localStorage，处理不可用或数据损坏的情况
+        function getStoredHistory() {
+            try {
+                const raw = localStorage.getItem('ggHistory');
+                if (raw === null) return [];
+                const parsed = JSON.parse(raw);
+                if (!Array.isArray(parsed)) {
+                    console.warn('ggHistory 数据格式异常，已重置');
+                    localStorage.removeItem('ggHistory');
+                    return [];
+                }
+                return parsed;
+            } catch (e) {
+                console.error('读取历史记录失败:', e.message);
+                // 数据损坏时清除并返回空数组
+                try { localStorage.removeItem('ggHistory'); } catch (_) {}
+                return [];
+            }
+        }
+
         // 加载历史记录
         function loadHistory() {
-            const history = JSON.parse(localStorage.getItem('ggHistory') || '[]');
             const historyList = document.getElementById('historyList');
-            
-            if (history.length === 0) {
-                historyList.innerHTML = '<div class="history-item">暂无记录</div>';
-                return;
+            if (!historyList) return;
+
+            try {
+                const history = getStoredHistory();
+
+                if (history.length === 0) {
+                    historyList.innerHTML = '<div class="history-item">暂无记录</div>';
+                    return;
+                }
+
+                historyList.innerHTML = history.slice(-5).reverse().map(item =>
+                    `<div class="history-item">✓ ${item.date} - ${item.size} KB</div>`
+                ).join('');
+            } catch (e) {
+                console.error('加载历史记录失败:', e.message);
+                historyList.innerHTML = '<div class="history-item">记录加载失败</div>';
             }
-            
-            historyList.innerHTML = history.slice(-5).reverse().map(item => 
-                `<div class="history-item">✓ ${item.date} - ${item.size} KB</div>`
-            ).join('');
         }
-        
+
         // 保存历史记录
         function saveHistory(size) {
-            const history = JSON.parse(localStorage.getItem('ggHistory') || '[]');
-            const now = new Date();
-            const dateStr = `${now.getMonth()+1}/${now.getDate()} ${now.getHours()}:${String(now.getMinutes()).padStart(2,'0')}`;
-            
-            history.push({
-                date: dateStr,
-                size: size,
-                timestamp: now.getTime()
-            });
-            
-            // 只保留最近20条记录
-            if (history.length > 20) {
-                history.shift();
+            try {
+                const history = getStoredHistory();
+                const now = new Date();
+                const dateStr = `${now.getMonth()+1}/${now.getDate()} ${now.getHours()}:${String(now.getMinutes()).padStart(2,'0')}`;
+
+                history.push({
+                    date: dateStr,
+                    size: size,
+                    timestamp: now.getTime()
+                });
+
+                // 只保留最近20条记录
+                if (history.length > 20) {
+                    history.shift();
+                }
+
+                localStorage.setItem('ggHistory', JSON.stringify(history));
+            } catch (e) {
+                // QuotaExceededError or SecurityError (private browsing)
+                console.error('保存历史记录失败:', e.message);
             }
-            
-            localStorage.setItem('ggHistory', JSON.stringify(history));
             loadHistory();
         }
-        
+
+        // 根据错误类型生成用户友好的错误信息
+        function getErrorMessage(error) {
+            if (error.name === 'AbortError') {
+                return '请求超时，请检查网络连接后重试';
+            }
+            if (error.name === 'TypeError' && !navigator.onLine) {
+                return '网络未连接，请确认已开启移动数据';
+            }
+            if (error.name === 'TypeError') {
+                return '网络连接失败，请检查移动数据是否开启';
+            }
+            if (error.message === '服务器响应异常') {
+                return '服务器响应异常，请稍后重试';
+            }
+            return error.message || '未知错误，请重试';
+        }
+
         function consumeData() {
             const btn = document.getElementById('btn');
             const status = document.getElementById('status');
-            
+
             btn.disabled = true;
             status.className = 'loading';
             status.innerHTML = "📡 正在连接服务器...<br><div class='stats'>请保持网络连接</div>";
@@ -216,25 +265,37 @@
             // 防缓存：添加时间戳
             const timestamp = new Date().getTime();
             const randomStr = Math.random().toString(36).substring(7);
-            const fileUrl = `payload.txt?t=${timestamp}&r=${randomStr}`; 
+            const fileUrl = `payload.txt?t=${timestamp}&r=${randomStr}`;
 
             const startTime = new Date().getTime();
 
+            // 30秒超时控制
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 30000);
+
             fetch(fileUrl, {
-                cache: 'no-store',  // 强制不使用缓存
+                cache: 'no-store',
+                signal: controller.signal,
                 headers: {
                     'Cache-Control': 'no-cache, no-store, must-revalidate',
                     'Pragma': 'no-cache'
                 }
             })
                 .then(response => {
-                    if (!response.ok) throw new Error('网络请求失败');
+                    clearTimeout(timeoutId);
+                    if (!response.ok) {
+                        throw new Error('服务器响应异常');
+                    }
                     return response.blob();
                 })
                 .then(blob => {
                     const sizeInKB = (blob.size / 1024).toFixed(2);
                     const duration = ((new Date().getTime() - startTime) / 1000).toFixed(2);
-                    
+
+                    if (blob.size === 0) {
+                        throw new Error('下载的文件为空，请检查部署是否正确');
+                    }
+
                     status.className = 'success';
                     status.innerHTML = `
                         ✅ 保号成功！
@@ -243,25 +304,46 @@
                             耗时：${duration} 秒
                         </div>
                     `;
-                    
-                    // 保存记录
+
                     saveHistory(sizeInKB);
-                    
+
                     btn.disabled = false;
                     btn.innerText = "🔄 再次保号";
                 })
                 .catch(error => {
+                    clearTimeout(timeoutId);
+                    const userMessage = getErrorMessage(error);
                     status.className = 'error';
                     status.innerHTML = `
                         ❌ 操作失败
-                        <div class='stats'>${error.message}</div>
+                        <div class='stats'>${userMessage}</div>
                     `;
                     btn.disabled = false;
+                    btn.innerText = "🔄 重试";
+                    console.error('保号操作失败:', error);
                 });
         }
-        
+
         // 页面加载时显示历史记录
-        window.onload = loadHistory;
+        window.onload = function() {
+            try {
+                loadHistory();
+            } catch (e) {
+                console.error('页面初始化失败:', e.message);
+            }
+        };
+
+        // 全局错误处理，防止未捕获异常导致页面无响应
+        window.onerror = function(message, source, lineno, colno, error) {
+            console.error('未捕获的错误:', message, '位置:', source, '行:', lineno);
+            // 确保按钮在发生未预料错误时仍然可用
+            var btn = document.getElementById('btn');
+            if (btn && btn.disabled) {
+                btn.disabled = false;
+                btn.innerText = "🔄 重试";
+            }
+            return false;
+        };
     </script>
 </body>
 </html>
