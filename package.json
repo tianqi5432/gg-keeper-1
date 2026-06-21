@@ -1,0 +1,14 @@
+{
+  "name": "gg-keeper",
+  "version": "1.0.0",
+  "description": "Giffgaff SIM card keeper - minimal data consumption tool",
+  "scripts": {
+    "test": "jest --coverage",
+    "test:watch": "jest --watch"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0",
+    "jest-environment-jsdom": "^29.7.0"
+  },
+  "license": "MIT"
+}
