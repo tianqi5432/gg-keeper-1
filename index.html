@@ -168,60 +168,37 @@
         </div>
     </div>
 
+    <script src="src/keeper.js"></script>
     <script>
         // 加载历史记录
         function loadHistory() {
-            const history = JSON.parse(localStorage.getItem('ggHistory') || '[]');
             const historyList = document.getElementById('historyList');
-            
-            if (history.length === 0) {
-                historyList.innerHTML = '<div class="history-item">暂无记录</div>';
-                return;
-            }
-            
-            historyList.innerHTML = history.slice(-5).reverse().map(item => 
-                `<div class="history-item">✓ ${item.date} - ${item.size} KB</div>`
-            ).join('');
+            const history = getHistory(localStorage);
+            historyList.innerHTML = renderHistory(history);
         }
-        
+
         // 保存历史记录
         function saveHistory(size) {
-            const history = JSON.parse(localStorage.getItem('ggHistory') || '[]');
-            const now = new Date();
-            const dateStr = `${now.getMonth()+1}/${now.getDate()} ${now.getHours()}:${String(now.getMinutes()).padStart(2,'0')}`;
-            
-            history.push({
-                date: dateStr,
-                size: size,
-                timestamp: now.getTime()
-            });
-            
-            // 只保留最近20条记录
-            if (history.length > 20) {
-                history.shift();
-            }
-            
-            localStorage.setItem('ggHistory', JSON.stringify(history));
+            addHistoryEntry(localStorage, size);
             loadHistory();
         }
-        
+
         function consumeData() {
             const btn = document.getElementById('btn');
             const status = document.getElementById('status');
-            
+
             btn.disabled = true;
             status.className = 'loading';
             status.innerHTML = "📡 正在连接服务器...<br><div class='stats'>请保持网络连接</div>";
 
-            // 防缓存：添加时间戳
             const timestamp = new Date().getTime();
             const randomStr = Math.random().toString(36).substring(7);
-            const fileUrl = `payload.txt?t=${timestamp}&r=${randomStr}`; 
+            const fileUrl = buildPayloadUrl('payload.txt', timestamp, randomStr);
 
             const startTime = new Date().getTime();
 
             fetch(fileUrl, {
-                cache: 'no-store',  // 强制不使用缓存
+                cache: 'no-store',
                 headers: {
                     'Cache-Control': 'no-cache, no-store, must-revalidate',
                     'Pragma': 'no-cache'
@@ -232,9 +209,9 @@
                     return response.blob();
                 })
                 .then(blob => {
-                    const sizeInKB = (blob.size / 1024).toFixed(2);
-                    const duration = ((new Date().getTime() - startTime) / 1000).toFixed(2);
-                    
+                    const sizeInKB = bytesToKB(blob.size);
+                    const duration = elapsedSeconds(startTime, new Date().getTime());
+
                     status.className = 'success';
                     status.innerHTML = `
                         ✅ 保号成功！
@@ -243,10 +220,9 @@
                             耗时：${duration} 秒
                         </div>
                     `;
-                    
-                    // 保存记录
+
                     saveHistory(sizeInKB);
-                    
+
                     btn.disabled = false;
                     btn.innerText = "🔄 再次保号";
                 })
@@ -259,7 +235,7 @@
                     btn.disabled = false;
                 });
         }
-        
+
         // 页面加载时显示历史记录
         window.onload = loadHistory;
     </script>
