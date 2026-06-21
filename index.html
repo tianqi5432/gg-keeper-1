@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'">
     <title>Giffgaff 保号助手</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -148,7 +149,7 @@
             预计费用：2-3 便士 (£0.02-0.03)
         </div>
         
-        <button id="btn" onclick="consumeData()">
+        <button id="btn">
             🚀 开始保号
         </button>
         
@@ -169,26 +170,59 @@
     </div>
 
     <script>
+        // Validate a history entry has the expected shape and safe types
+        function isValidHistoryEntry(entry) {
+            return entry !== null
+                && typeof entry === 'object'
+                && typeof entry.date === 'string'
+                && (typeof entry.size === 'string' || typeof entry.size === 'number')
+                && typeof entry.timestamp === 'number'
+                && entry.date.length < 100
+                && String(entry.size).length < 20;
+        }
+
+        // Load history from localStorage with validation
+        function loadHistoryFromStorage() {
+            try {
+                const raw = localStorage.getItem('ggHistory');
+                if (!raw) return [];
+                const parsed = JSON.parse(raw);
+                if (!Array.isArray(parsed)) return [];
+                return parsed.filter(isValidHistoryEntry);
+            } catch (e) {
+                localStorage.removeItem('ggHistory');
+                return [];
+            }
+        }
+
         // 加载历史记录
         function loadHistory() {
-            const history = JSON.parse(localStorage.getItem('ggHistory') || '[]');
+            const history = loadHistoryFromStorage();
             const historyList = document.getElementById('historyList');
             
             if (history.length === 0) {
-                historyList.innerHTML = '<div class="history-item">暂无记录</div>';
+                historyList.textContent = '';
+                const emptyDiv = document.createElement('div');
+                emptyDiv.className = 'history-item';
+                emptyDiv.textContent = '暂无记录';
+                historyList.appendChild(emptyDiv);
                 return;
             }
             
-            historyList.innerHTML = history.slice(-5).reverse().map(item => 
-                `<div class="history-item">✓ ${item.date} - ${item.size} KB</div>`
-            ).join('');
+            historyList.textContent = '';
+            history.slice(-5).reverse().forEach(function(item) {
+                const div = document.createElement('div');
+                div.className = 'history-item';
+                div.textContent = '\u2713 ' + item.date + ' - ' + item.size + ' KB';
+                historyList.appendChild(div);
+            });
         }
         
         // 保存历史记录
         function saveHistory(size) {
-            const history = JSON.parse(localStorage.getItem('ggHistory') || '[]');
+            const history = loadHistoryFromStorage();
             const now = new Date();
-            const dateStr = `${now.getMonth()+1}/${now.getDate()} ${now.getHours()}:${String(now.getMinutes()).padStart(2,'0')}`;
+            const dateStr = (now.getMonth()+1) + '/' + now.getDate() + ' ' + now.getHours() + ':' + String(now.getMinutes()).padStart(2,'0');
             
             history.push({
                 date: dateStr,
@@ -211,7 +245,13 @@
             
             btn.disabled = true;
             status.className = 'loading';
-            status.innerHTML = "📡 正在连接服务器...<br><div class='stats'>请保持网络连接</div>";
+            status.textContent = '';
+            status.appendChild(document.createTextNode('\uD83D\uDCE1 正在连接服务器...'));
+            status.appendChild(document.createElement('br'));
+            var loadingStats = document.createElement('div');
+            loadingStats.className = 'stats';
+            loadingStats.textContent = '请保持网络连接';
+            status.appendChild(loadingStats);
 
             // 防缓存：添加时间戳
             const timestamp = new Date().getTime();
@@ -236,32 +276,38 @@
                     const duration = ((new Date().getTime() - startTime) / 1000).toFixed(2);
                     
                     status.className = 'success';
-                    status.innerHTML = `
-                        ✅ 保号成功！
-                        <div class='stats'>
-                            已消耗：${sizeInKB} KB<br>
-                            耗时：${duration} 秒
-                        </div>
-                    `;
+                    status.textContent = '';
+                    status.appendChild(document.createTextNode('\u2705 保号成功！'));
+                    var successStats = document.createElement('div');
+                    successStats.className = 'stats';
+                    successStats.textContent = '已消耗：' + sizeInKB + ' KB';
+                    successStats.appendChild(document.createElement('br'));
+                    successStats.appendChild(document.createTextNode('耗时：' + duration + ' 秒'));
+                    status.appendChild(successStats);
                     
                     // 保存记录
                     saveHistory(sizeInKB);
                     
                     btn.disabled = false;
-                    btn.innerText = "🔄 再次保号";
+                    btn.textContent = '\uD83D\uDD04 再次保号';
                 })
                 .catch(error => {
                     status.className = 'error';
-                    status.innerHTML = `
-                        ❌ 操作失败
-                        <div class='stats'>${error.message}</div>
-                    `;
+                    status.textContent = '';
+                    status.appendChild(document.createTextNode('\u274C 操作失败'));
+                    var errorStats = document.createElement('div');
+                    errorStats.className = 'stats';
+                    errorStats.textContent = error.message;
+                    status.appendChild(errorStats);
                     btn.disabled = false;
                 });
         }
         
         // 页面加载时显示历史记录
-        window.onload = loadHistory;
+        window.onload = function() {
+            loadHistory();
+            document.getElementById('btn').addEventListener('click', consumeData);
+        };
     </script>
 </body>
 </html>
